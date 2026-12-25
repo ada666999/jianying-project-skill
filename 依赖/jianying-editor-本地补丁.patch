@@ -1,0 +1,105 @@
+diff --git a/scripts/core/vfx_ops.py b/scripts/core/vfx_ops.py
+index 7c20490..ec604eb 100644
+--- a/scripts/core/vfx_ops.py
++++ b/scripts/core/vfx_ops.py
+@@ -16,9 +16,9 @@ class VfxOpsMixin:
+         eff_type = self._resolve_enum(draft.VideoSceneEffectType, effect_name)
+         if not eff_type: return None
+         
+-        seg = draft.EffectSegment(draft.EffectMaterial(eff_type), draft.Timerange(safe_tim(start_time), safe_tim(duration)))
+-        self.script.add_segment(seg, track_name)
+-        return seg
++        # 上游原写法 draft.EffectMaterial(...) 在打包的库里不存在，改用库的正式接口
++        self.script.add_effect(eff_type, draft.Timerange(safe_tim(start_time), safe_tim(duration)), track_name)
++        return self.script.tracks[track_name].segments[-1]
+ 
+     def add_transition_simple(
+         self,
+@@ -40,9 +40,9 @@ class VfxOpsMixin:
+         trans_type = self._resolve_enum(draft.TransitionType, transition_name)
+         if not trans_type: return None
+         
+-        trans = draft.Transition(trans_type, safe_tim(duration))
+-        video_segment.add_transition(trans)
+-        return trans
++        # 上游原写法 draft.Transition(...) 在打包的库里不存在，改用库的正式接口
++        video_segment.add_transition(trans_type, duration=safe_tim(duration))
++        return video_segment.transition
+ 
+     def add_web_asset_safe(self, html_path: str, start_time: Union[str, int] = None, duration: Union[str, int] = "5s", 
+                            track_name: str = "WebVfxTrack", output_dir: Optional[str] = None):
+diff --git a/scripts/jy_wrapper.py b/scripts/jy_wrapper.py
+index 7e0ea9c..cb65128 100644
+--- a/scripts/jy_wrapper.py
++++ b/scripts/jy_wrapper.py
+@@ -70,8 +70,29 @@ class JyProject(JyProjectBase, MediaOpsMixin, TextOpsMixin, VfxOpsMixin, Mocking
+             target_start = self.get_track_duration(track_name)
+         return self.add_media_safe(media_path, target_start, duration, track_name, source_start=source_start, **kwargs)
+ 
++    def _register_late_materials(self):
++        """片段放上轨道后再加的转场/滤镜/动画/淡入淡出，底层库不会自动登记进素材表，
++        剪映打开时会丢掉这些效果。保存前统一补登记（本地补丁）。"""
++        import pyJianYingDraft as draft
++        mats = self.script.materials
++        for track in self.script.tracks.values():
++            for seg in getattr(track, "segments", []):
++                if isinstance(seg, (draft.VideoSegment, draft.AudioSegment)):
++                    if seg.fade is not None and seg.fade not in mats:
++                        mats.audio_fades.append(seg.fade)
++                if isinstance(seg, draft.VideoSegment):
++                    if seg.animations_instance is not None and seg.animations_instance not in mats:
++                        mats.animations.append(seg.animations_instance)
++                    for e in seg.effects:
++                        if e not in mats: mats.video_effects.append(e)
++                    for f in seg.filters:
++                        if f not in mats: mats.filters.append(f)
++                    if seg.transition is not None and seg.transition not in mats:
++                        mats.transitions.append(seg.transition)
++
+     def save(self):
+         """保存并执行质检报告。"""
++        self._register_late_materials()
+         self.script.save()
+         self._patch_cloud_material_ids()
+         self._force_activate_adjustments()
+@@ -184,7 +205,9 @@ class JyProject(JyProjectBase, MediaOpsMixin, TextOpsMixin, VfxOpsMixin, Mocking
+                     "hint": "需要配置 remote_host 指向 Windows Export Agent"
+                 }
+         else:
+-            # Windows 本地导出
++            # Windows 本地导出（上游此处为空，补上：交给 auto_exporter）
++            from auto_exporter import auto_export
++            return auto_export(self.name, output_path, resolution, fps)
+ 
+     @staticmethod
+     def get_screen_recorder(output_dir: str = None):
+diff --git a/scripts/sync_jy_assets.py b/scripts/sync_jy_assets.py
+index 10e9b2b..3972205 100644
+--- a/scripts/sync_jy_assets.py
++++ b/scripts/sync_jy_assets.py
+@@ -6,9 +6,13 @@ import shutil
+ import subprocess
+ 
+ # 1. 路径定义
+-LOCAL_APP_DATA = os.getenv('LOCALAPPDATA')
+-JY_USER_DATA = os.path.join(LOCAL_APP_DATA, r"JianyingPro\User Data")
+-JY_CACHE_MUSIC = os.path.join(JY_USER_DATA, r"Cache\music")
++import sys
++if sys.platform == "darwin":  # macOS 剪映的用户数据在 ~/Movies/JianyingPro
++    JY_USER_DATA = os.path.expanduser("~/Movies/JianyingPro/User Data")
++else:
++    LOCAL_APP_DATA = os.getenv('LOCALAPPDATA')
++    JY_USER_DATA = os.path.join(LOCAL_APP_DATA, r"JianyingPro\User Data")
++JY_CACHE_MUSIC = os.path.join(JY_USER_DATA, "Cache", "music")
+ 
+ # Skill 根目录 (scripts 的上一级)
+ SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+@@ -50,7 +54,7 @@ def sync_music_cache_robust():
+ 
+     # 2. 尝试连接数据库获取元数据 (Best Effort)
+     db_map = {} # mid -> {name, author}
+-    db_root = os.path.join(JY_USER_DATA, r"Cache\ressdk_db")
++    db_root = os.path.join(JY_USER_DATA, "Cache", "ressdk_db")
+     if os.path.exists(db_root):
+         for root, dirs, files in os.walk(db_root):
+             if "rp.db" in files:

@@ -1,0 +1,5 @@
+快照/
+__pycache__/
+*.log
+*.lock
+.DS_Store
