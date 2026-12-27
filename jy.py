@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """剪映工程统一入口：新建 → 用户在剪映里手动改 → 看改了什么 → 在用户的版本上接着改。
-底下是两个原样保留的工具：jianying-editor 只负责造空白工程和 AI 配音，其余全走 jianying-draft-kit。
+使用 jianying-editor 的空白模板和配音脚本，剪辑操作由 jianying-draft-kit 执行。
 
   jy.py list [关键字]                         工程列表（新的在前）
   jy.py new 工程名 [--size 1080x1920] [--fps 30] [--ops 操作.json]
@@ -230,6 +230,7 @@ def settle(job):
 
 # ---------- 命令 ----------
 def cmd_list(a):
+    if not P.is_dir(): die(f'未找到草稿目录 {P}。请先在剪映里建一个草稿，或用 JY_DRAFTS 指定实际目录。')
     rows = sorted((x for x in P.iterdir() if (x / 'draft_meta_info.json').is_file() and a.key in x.name), key=lambda x: -max(f.stat().st_mtime for f in (x, x / 'draft_meta_info.json')))
     for x in rows[:a.n]: print(time.strftime('%m-%d %H:%M', time.localtime((x / 'draft_meta_info.json').stat().st_mtime)), x.name, '（剪映里开着）' if is_open(x) else '')
 
@@ -237,16 +238,20 @@ def cmd_list(a):
 def cmd_new(a):
     p = P / a.name
     if '/' in a.name or p.exists(): die(f'「{a.name}」已存在或名字不合法，换个名字')
+    if not jyhelp.ROOT.is_file() or not json.loads(jyhelp.ROOT.read_text('utf-8')).get('all_draft_store'):
+        die('剪映首页还没有可参考的草稿。请先在剪映里建一个草稿并返回首页。')
     w, h = map(int, re.split('[x×*]', a.size)); ops = load_ops(a.ops) if a.ops else None
-    code = "import sys;sys.path.insert(0,sys.argv[1]+'/scripts');import jy_wrapper,pyJianYingDraft as d;d.DraftFolder(sys.argv[2]).create_draft(sys.argv[3],int(sys.argv[4]),int(sys.argv[5]),int(sys.argv[6])).save()"
+    templates = Path(EDITOR) / 'scripts/vendor/pyJianYingDraft/assets'
+    p.mkdir()
     try:
-        r = subprocess.run([EDITOR + '/.venv/bin/python', '-B', '-c', code, EDITOR, str(P), a.name, str(w), str(h), str(a.fps)], capture_output=True, text=True)
-        if r.returncode: raise RuntimeError(r.stderr[-800:])
-        now = int(time.time() * 1e6); f = p / 'draft_meta_info.json'; m = json.loads(f.read_text('utf-8'))
+        now = int(time.time() * 1e6); f = p / 'draft_meta_info.json'
+        m = json.loads((templates / f.name).read_text('utf-8'))
         # 模板里的 draft_id 是写死的，不换的话所有新建工程同号，首页和快照都会认混
         m.update(draft_id=str(uuid.uuid4()).upper(), draft_name=a.name, draft_fold_path=str(p), draft_root_path=str(P), tm_draft_create=now, tm_draft_modified=now)
         f.write_text(json.dumps(m, ensure_ascii=False), 'utf-8')
-        f = p / 'draft_content.json'; d = json.loads(f.read_text('utf-8')); d['id'] = str(uuid.uuid4()).upper(); f.write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
+        d = json.loads((templates / 'draft_content_template.json').read_text('utf-8'))
+        d.update(id=str(uuid.uuid4()).upper(), fps=a.fps, canvas_config=dict(width=w, height=h, ratio='original'))
+        (p / 'draft_content.json').write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
         if ops: apply(p, ops)
     except BaseException as e:
         shutil.rmtree(p, ignore_errors=True); die(f'没建成，已清掉半成品：{e}')
@@ -303,24 +308,36 @@ def cmd_edit(a):
 
 
 def cmd_tts(a):
+    from lib.jy_ops import media_tool
+    probe = media_tool('ffprobe')
+    ffmpeg = media_tool('ffmpeg')
+    if not shutil.which(probe): die('未找到 ffprobe，请检查剪映官网版的 Resources 或 PATH。')
+    if a.speed != 1 and not shutil.which(ffmpeg): die('变速需要 ffmpeg，请检查剪映官网版的 Resources 或 PATH。')
     out = Path(a.out).expanduser().resolve(); out.mkdir(parents=True, exist_ok=True)
     text = Path(a.text).read_text('utf-8') if len(a.text) < 200 and os.path.isfile(a.text) else a.text
     code = r"""
-import sys,json,asyncio,os
-E,out,text,voice,speed=sys.argv[1:6];sys.path.insert(0,E+'/scripts');so=sys.stdout;sys.stdout=sys.stderr
-from universal_tts import generate_voice_with_meta as g,split_voiceover_sentences as sp,speed_up_audio as su
+import sys,json,asyncio,os,subprocess
+E,out,text,voice,speed,ffmpeg=sys.argv[1:7];sys.path.insert(0,E+'/scripts');so=sys.stdout;sys.stdout=sys.stderr
+from universal_tts import generate_voice_with_meta as g,split_voiceover_sentences as sp,speed_up_audio as su,build_atempo_filter
 R=[]
 for i,s in enumerate(sp(text),1):
     f=os.path.join(out,f'配音_{i:02d}.ogg'); p,b=asyncio.run(g(s,f,voice))
     if not p: sys.exit(f'第 {i} 句配音失败')
-    if float(speed)!=1: q=os.path.join(out,f'配音_{i:02d}_x{speed}.ogg'); su(p,q,float(speed)); os.remove(p); p=q
+    if float(speed)!=1:
+        if ffmpeg == 'ffmpeg':
+            q=os.path.join(out,f'配音_{i:02d}_x{speed}.ogg'); su(p,q,float(speed))
+        else:  # 剪映内置版没有 libopus 编码器
+            q=os.path.join(out,f'配音_{i:02d}_x{speed}.wav')
+            subprocess.run([ffmpeg,'-y','-v','error','-i',p,'-af',build_atempo_filter(float(speed)),q],check=True,timeout=120)
+        os.remove(p); p=q
     R.append([s,p,b])
 print(json.dumps(R),file=so)"""
-    r = subprocess.run([EDITOR + '/.venv/bin/python', '-B', '-c', code, EDITOR, str(out), text, a.voice, str(a.speed)], capture_output=True, text=True)
+    editor_py = EDITOR + '/.venv/bin/python'
+    r = subprocess.run([editor_py if os.path.exists(editor_py) else PY, '-B', '-c', code, EDITOR, str(out), text, a.voice, str(a.speed), ffmpeg], capture_output=True, text=True)
     if r.returncode: die('配音失败：' + r.stderr[-600:])
     ops = [{'fn': 'add_track', 'kind': 'audio', 'name': '配音', 'as': 'vo'}] + ([] if a.no_sub else [{'fn': 'add_track', 'kind': 'text', 'name': '字幕', 'as': 'sub'}]); t = round(a.start * 1e6)
     for s, f, b in json.loads(r.stdout):
-        d = round(float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout) * 1e6)
+        d = round(float(subprocess.run([probe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True).stdout) * 1e6)
         ops.append({'fn': 'add_audio_clip', 'track': '$vo', 'path': f, 'start': t, 'duration': d})
         if not a.no_sub: ops.append({'fn': 'add_text', 'track': '$sub', 'text': s.rstrip('，。,.；;'), 'start': t, 'duration': d, 'size': a.sub_size, 'y': a.sub_y})
         print(f'  {sec(t)} {s}  [{"剪映音色" if b == "sami" else "⚠️ 剪映音色没连上，用了微软备用音色"}]'); t += d + 100000

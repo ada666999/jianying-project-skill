@@ -2,68 +2,48 @@
 
 让 AI 助手和人轮流改同一个剪映工程：AI 搭工程 → 人在剪映里手动改 → AI 读出改了什么 → 在人改过的版本上接着改。改完始终是剪映里可编辑的原生工程。
 
-- `SKILL.md`：给 AI 看的流程和用法
-- `jy.py`：统一入口（list / new / diff / edit / tts / view / preview / register）
-- `依赖/jyhelp.py`：登记首页、改工程名、写回加密工程的小工具
-- `依赖/jianying-editor-本地补丁.patch`：对 jianying-editor 的修正（转场和特效接口、保存时效果丢失、macOS 路径）
+## Mac 安装
 
-## 依赖（不在本仓库里，要另外装）
+把下面这句话发给 Codex 或 Claude Code 即可。
 
-| 项目 | 版本 | 用来做什么 |
-|---|---|---|
-| [jianying-draft-kit](https://github.com/LingK9999/jianying-draft-kit)（Apache-2.0） | `a5707477a634` | 读写加密工程、所有剪辑操作、后台渲染 |
-| [jianying-editor-skill](https://github.com/isYangs/jianying-editor-skill)（MIT） | `b7225641d39a` | 新建空白工程、AI 配音 |
+> 请按 https://github.com/ada666999/jianying-project-skill 的 README 安装剪映工程技能。使用当前助手对应的 install.sh 命令，看到自检通过后告诉我安装位置。不要安装 Homebrew、Git 或开发工具，不要升级剪映，不要再执行两个上游项目的安装步骤。
 
-另需 macOS、剪映专业版官网版、Python 3.12、ffmpeg。
+首次使用剪映，请先在剪映专业版里建一个草稿并返回首页，方便技能找到草稿目录和首页索引。已有草稿可跳过。推荐 Mac 官网版，后台出图需要它自带的组件。安装脚本不会启动或升级剪映。
 
-## 安装
+### 自己在终端安装
 
-先装好剪映专业版、Python 3.12 和 ffmpeg（用 Homebrew 的话：`brew install python@3.12 ffmpeg`），再把下面整段粘进终端。想换安装位置就改第一行，后面链接命令里的路径也要跟着改。
+用 Codex 直接复制下方命令。用 Claude Code 就把最后的 `codex` 换成 `claude`。两个都用可以分别执行，共用一份环境。
 
 ```bash
-mkdir -p ~/jianying-tools && cd ~/jianying-tools
-
-# 1. 本仓库
-git clone https://github.com/ada666999/jianying-project-skill 剪映工程skill
-
-# 2. 读写工程的底层工具
-git clone https://github.com/LingK9999/jianying-draft-kit jianying-draft-kit_剪映工程读写/src
-git -C jianying-draft-kit_剪映工程读写/src checkout -q a5707477a634
-cp 剪映工程skill/依赖/jyhelp.py jianying-draft-kit_剪映工程读写/
-python3.12 -m venv jianying-draft-kit_剪映工程读写/.venv
-jianying-draft-kit_剪映工程读写/.venv/bin/pip install cryptography pillow
-
-# 3. 新建空白工程和配音用的工具
-git clone https://github.com/isYangs/jianying-editor-skill jianying-editor
-git -C jianying-editor checkout -q b7225641d39a
-git -C jianying-editor apply ../剪映工程skill/依赖/jianying-editor-本地补丁.patch
-python3.12 -m venv jianying-editor/.venv
-jianying-editor/.venv/bin/pip install -r jianying-editor/requirements.txt
+(
+  set -e
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fLSs --retry 2 --connect-timeout 12 --max-time 90 https://codeload.github.com/ada666999/jianying-project-skill/tar.gz/refs/heads/main -o "$tmp/skill.tgz"
+  tar -xzf "$tmp/skill.tgz" -C "$tmp" --strip-components=1
+  /bin/bash "$tmp/install.sh" codex
+)
 ```
 
-最后一步看你用哪个 AI，两个都用就都跑。
+已经下载并解压本仓库的，在解压目录里执行 `/bin/bash install.sh codex` 或 `/bin/bash install.sh claude` 即可。
 
-Claude Code：
+脚本在临时目录中验证新建、加字幕和另存，成功后才把技能链接到 `~/.codex/skills/剪映工程` 或 `~/.claude/skills/剪映工程`。安装目录为 `~/jianying-tools/mac`。重复安装会跳过，遇到同名旧技能会停止并保留原文件。
 
-```bash
-mkdir -p ~/.claude/skills && ln -s ~/jianying-tools/剪映工程skill ~/.claude/skills/剪映工程
-```
+装好后新开对话，说「列出我的剪映工程」。也可以直接运行 `~/jianying-tools/mac/剪映工程skill/jy list`。若自定义过草稿位置，设置 `JY_DRAFTS` 指向实际的草稿文件夹。若提示无权读取「影片」，请核对当前助手的文件访问权限。
 
-Codex：
+### 实际安装内容
 
-```bash
-mkdir -p ~/.codex/skills && ln -s ~/jianying-tools/剪映工程skill ~/.codex/skills/剪映工程
-```
+- 优先使用本机 Python 3.10～3.14，包括 Codex 自带的 Python。找不到合适版本时，自动下载并校验 [Astral 独立 Python 3.12](https://github.com/astral-sh/python-build-standalone/releases/tag/20260414)，只放在项目目录。不会改系统 Python、PATH 或 shell 配置。
+- 从两个固定版本的源码压缩包中提取所需文件，保留许可证。压缩包共约 19 MB，安装完成后清理。无需克隆仓库、安装上游技能或手动打补丁。
+- 共用一个隔离环境，默认只安装 Pillow（图片素材）和 websockets（剪映配音）。新建、字幕、另存、对比只用 Python 标准库和项目代码。
+- 音视频探测和变速会在 PATH 和剪映自带资源里查找 ffprobe / ffmpeg。两处都缺时，仅相关操作需要补工具。剪映内置版变速输出 WAV。
 
-装好后新开一个对话才会生效。用 Codex 时，它的沙箱会拦住后台出静帧，也可能拦住写入「影片」文件夹里的剪映工程，弹出授权时请允许。
+| 上游项目 | Mac 版实际使用 |
+|---|---|
+| [jianying-draft-kit](https://github.com/LingK9999/jianying-draft-kit/tree/a5707477a634e0e9ac10d584f1b27b280a41b3c3) | 草稿读写、剪辑、预览和参考文档，跳过 Windows 运行库 |
+| [jianying-editor-skill](https://github.com/isYangs/jianying-editor-skill/tree/b7225641d39a9cd354ec265e2f6101b009fa1b44) | 两份空白工程模板、配音脚本及配置 |
 
-三个文件夹必须并排，名字也别改，`jy.py` 按相对位置找它们。
-
-装完检查一下，能列出你剪映里的工程就是好了：
-
-```bash
-python3 ~/jianying-tools/剪映工程skill/jy.py list
-```
+`edge-tts` 仅用于微软备用配音，`cryptography` 仅用于加速大工程读写。默认均跳过。这两个包按需用 `~/jianying-tools/mac/jianying-draft-kit_剪映工程读写/.venv/bin/python -m pip install 包名` 单独安装。
 
 ## 使用说明
 
@@ -96,13 +76,15 @@ python3 ~/jianying-tools/剪映工程skill/jy.py list
 ### 注意
 
 - 只支持 Mac。第一次先拿短片试，重要的工程先备份。
-- 用 AI 配音时，文案会发到字节的服务器。
+- 用 AI 配音时，文案会发到字节的服务器。如果另装微软备用配音，剪映配音失败后还可能发给微软。
 
 ## 现状
 
 2026-12-25 在 macOS、剪映 12.1.0 上，用隔离目录和真实加密工程的副本测过。用本工具新建的工程还没在剪映窗口里走过一遍「打开、手改、再读回」。
 
-2026-12-27 按上面的步骤在空目录里从零装过一遍，新建、另存下一版、对比改动都正常（用的是隔离目录，没经过剪映窗口）。同一天用 Codex 在测试工程上改字、另存下一版、对比改动也正常。
+2026-12-27 旧版按原安装步骤在空目录里从零装过一遍，新建、另存下一版、对比改动都正常（用的是隔离目录，没经过剪映窗口）。同一天用 Codex 在测试工程上改字、另存下一版、对比改动也正常。
+
+精简版已在 Mac 隔离目录用 Python 3.10 和 Codex 自带的 Python 3.12 试装。已测新建、导入图片、加字幕、另存、对比。用本地测试音频验证了内置工具探测时长和变速，未调用在线配音，未在剪映窗口内验收。
 
 剪映的加密格式和配音接口都不是官方公开的，剪映升级后可能失效，也可能不符合剪映的用户协议，请自行判断。
 

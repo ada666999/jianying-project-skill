@@ -1,0 +1,4 @@
+#!/bin/bash
+set -e
+here=$(cd -P "$(dirname "$0")" && pwd)
+exec "$here/../jianying-draft-kit_剪映工程读写/.venv/bin/python" -B "$here/jy.py" "$@"
