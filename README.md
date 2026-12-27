@@ -16,27 +16,64 @@
 
 另需 macOS、剪映专业版官网版、Python 3.12、ffmpeg。
 
-## 目录要这样摆
+## 安装
 
-`jy.py` 按相对位置找依赖，三个文件夹必须并排，名字也要一致：
+先装好剪映专业版、Python 3.12 和 ffmpeg（用 Homebrew 的话：`brew install python@3.12 ffmpeg`），再把下面整段粘进终端。想换安装位置就改第一行。
 
+```bash
+mkdir -p ~/jianying-tools && cd ~/jianying-tools
+
+# 1. 本仓库
+git clone https://github.com/ada666999/jianying-project-skill 剪映工程skill
+
+# 2. 读写工程的底层工具
+git clone https://github.com/LingK9999/jianying-draft-kit jianying-draft-kit_剪映工程读写/src
+git -C jianying-draft-kit_剪映工程读写/src checkout -q a5707477a634
+cp 剪映工程skill/依赖/jyhelp.py jianying-draft-kit_剪映工程读写/
+python3.12 -m venv jianying-draft-kit_剪映工程读写/.venv
+jianying-draft-kit_剪映工程读写/.venv/bin/pip install cryptography pillow
+
+# 3. 新建空白工程和配音用的工具
+git clone https://github.com/isYangs/jianying-editor-skill jianying-editor
+git -C jianying-editor checkout -q b7225641d39a
+git -C jianying-editor apply ../剪映工程skill/依赖/jianying-editor-本地补丁.patch
+python3.12 -m venv jianying-editor/.venv
+jianying-editor/.venv/bin/pip install -r jianying-editor/requirements.txt
+
+# 4. 让 Claude Code 认到它
+mkdir -p ~/.claude/skills
+ln -s "$PWD/剪映工程skill" ~/.claude/skills/剪映工程
 ```
-某个目录/
-├── 剪映工程skill/                      本仓库
-├── jianying-draft-kit_剪映工程读写/
-│   ├── jyhelp.py                       从 依赖/ 复制过来
-│   ├── src/                            jianying-draft-kit 的仓库
-│   └── .venv/                          python3.12，装 cryptography、pillow
-└── jianying-editor/                    jianying-editor-skill 的仓库，打上补丁
-    └── .venv/                          python3.12，装它的 requirements.txt
+
+三个文件夹必须并排，名字也别改，`jy.py` 按相对位置找它们。
+
+装完检查一下，能列出你剪映里的工程就是好了：
+
+```bash
+python3 ~/.claude/skills/剪映工程/jy.py list
 ```
 
-打补丁：在 `jianying-editor/` 里运行 `git apply ../剪映工程skill/依赖/jianying-editor-本地补丁.patch`。
+## 怎么用
 
-最后把本仓库软链到 `~/.claude/skills/剪映工程`。
+直接跟 AI 说话就行，例如：
+
+- 「用这几段素材搭个剪映工程，竖屏，加字幕」
+- 「我在剪映里改过了，看看我改了什么，接着把结尾缩短两秒」
+
+工程在剪映里开着时只能读。让 AI 改之前，先存盘并返回剪映首页。
 
 ## 现状
 
 2026-12-25 在 macOS、剪映 12.1.0 上，用隔离目录和真实加密工程的副本测过。用本工具新建的工程还没在剪映窗口里走过一遍「打开、手改、再读回」。
 
-剪映的加密格式和配音接口都不是官方公开的，剪映升级后可能失效。
+2026-12-27 按上面的步骤在空目录里从零装过一遍，新建、另存下一版、对比改动都正常（用的是隔离目录，没经过剪映窗口）。
+
+剪映的加密格式和配音接口都不是官方公开的，剪映升级后可能失效，也可能不符合剪映的用户协议，请自行判断。重要的工程先备份。用 AI 配音时，文案会发到字节的服务器。
+
+做不到的：导出成片、智能抠像、运动跟踪、倒放、定格，这些要在剪映里手动做。
+
+## 许可证
+
+本仓库用 [MIT](LICENSE)。`依赖/` 里的补丁含有 jianying-editor-skill（MIT，Copyright (c) 2026 luoluoluo22）的少量原代码。两个依赖项目各按自己的许可证使用。
+
+本项目与剪映、字节跳动没有关系。

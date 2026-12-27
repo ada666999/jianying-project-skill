@@ -58,7 +58,7 @@ JSON 数组，每项用 `fn` 指定函数。时间写 `"2.5s"` 或整数微秒�
 
 常用：`split_segment`、`delete_segment`、`trim_source`、`retime_group`、`move_group`、`set_speed`、`set_scale`、`set_position`、`set_keyframes`、`set_volume_db`、`set_fade`、`import_srt`、`highlight_text`、`set_text_style`、`set_animation`、`add_filter`、`add_mosaic`。参数以 `api 函数名` 为准，不要猜。
 
-更细的组合写法在 `~/Downloads/08_工具/jianying-draft-kit_剪映工程读写/src/jianying-draft-kit/references/`：时间线和声音看 `operations.md`，字幕、花字、复合片段、套版式看 `packaging.md`，查询看 `view.md`，出图看 `preview.md`。
+更细的组合写法在 `../jianying-draft-kit_剪映工程读写/src/jianying-draft-kit/references/`（相对本文件夹的真实位置，软链要先解开）：时间线和声音看 `operations.md`，字幕、花字、复合片段、套版式看 `packaging.md`，查询看 `view.md`，出图看 `preview.md`。
 
 ## 注意
 
